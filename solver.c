@@ -14,13 +14,20 @@ typedef struct {
     int id;
 } Tile;
 
+// Estrura para guardar rotação específica de uma peça
+typedef struct {
+    Tile* tile;
+    int rotation;
+} RotatedTile;
+
 typedef struct {
     int size; // Largura do tabuleiro
     Tile** tiles; // Lista de peças
     Tile*** bstate; // Posição das peças no tabuleiro
     int colors; // Número de cores possíveis
-    Tile*** tiles_by_color; // Peças organizadas por cor
+    RotatedTile**** tiles_by_color; // Peças organizadas por cor
 } Board;
+
 
 MPI_Datatype mpi_tile;
 int solution_found = 0;
@@ -411,7 +418,7 @@ Board* create_empty_board(int size, int colors) {
     board->size = size;
     board->colors = colors;
     board->tiles = malloc(size * size * sizeof(Tile*));
-    board->tiles_by_color = malloc((colors + 1) * sizeof(Tile**));
+    /* board->tiles_by_color = malloc((colors + 1) * sizeof(Tile**)); */
     for (int i = 0; i <= colors; i++) {
         board->tiles_by_color[i] = malloc((tiles_count + 1) * sizeof(Tile*));
     }
@@ -423,35 +430,49 @@ Board* create_empty_board(int size, int colors) {
     return board;
 }
 
+RotatedTile* fix_tile_rotation(Tile* tile, int rotation) {
+    RotatedTile* rtile = malloc(sizeof(RotatedTile));
+    rtile->tile = tile;
+    rtile->rotation = rotation;
+    return rtile;
+}
+
 // Organiza as cores em vetores
 // Necessita de uma Board com tiles preenchidos
 void organize_colors(Board* board) {
     int tiles_count = board->size * board->size;
     int colors = board->colors;
-    int* color_indexes = calloc(colors + 1, sizeof(int));
-    int* color_already_marked = calloc(colors + 1, sizeof(int));
 
-    for (int i = 0; i < tiles_count; i++) {
-        Tile* tile = board->tiles[i];
-        for (int j = 0; j < 4; j++) {
-            int color = tile->colors[j];
-            if (!color_already_marked[color]) {
-                board->tiles_by_color[color][color_indexes[color]] = tile;
-                color_already_marked[color] = 1;
-                color_indexes[color]++;
-            }
-        }
-        memset(color_already_marked, 0, (colors + 1) * sizeof(int));
-    }   
-
+    // Aloca matriz 3d para guardar peças dividas em grupos de acordo com a configuração
+    // da ponta superior esquerda (direções 0 e 3)
+    RotatedTile**** upper_left_corner = malloc((colors + 1) * sizeof(RotatedTile***));
     for (int i = 0; i <= colors; i++) {
-        for (int j = color_indexes[i]; j <= tiles_count; j++) {
-            board->tiles_by_color[i][j] = NULL;
+        upper_left_corner[i] = malloc((colors + 1) * sizeof(RotatedTile**));
+        for (int j = 0; j <= colors; j++) {
+            // Overkill?
+            upper_left_corner[i][j] = malloc(tiles_count * 4 * sizeof(RotatedTile*));
         }
     }
 
-    free(color_indexes);
-    free(color_already_marked);
+    int** corner_index = malloc((colors + 1) * sizeof(int*));
+    for (int i = 0; i <= colors; i++) {
+        corner_index = calloc((colors + 1), sizeof(int));
+    }
+    int upper_color, left_color, previous_rotation;
+    for (int i = 0; i < tiles_count; i++) {
+        Tile* tile = board->tiles[i];
+        previous_rotation = tile->rotation;
+        for (int rotation = 0; rotation < 4; rotation++) {
+            tile->rotation = rotation;
+            upper_color = get_tile_color(tile, 0);
+            left_color = get_tile_color(tile, 3);
+            upper_left_corner[upper_color][left_color][corner_index[upper_color][left_color]] = fix_tile_rotation(tile, rotation);
+            corner_index[upper_color][left_color]++;
+        }
+        tile->rotation = previous_rotation;
+    }
+
+    board->tiles_by_color = upper_left_corner;
 }
 
 void free_board(Board* board) {
