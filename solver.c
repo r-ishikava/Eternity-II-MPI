@@ -155,21 +155,6 @@ int partial_play(Board* game, int index, int depth) {
                     free(partial_board);
                     return -1;
                 }
-            } else if (index == depth - 1) {
-                Tile** partial_board = malloc(depth * sizeof(Tile*));
-                for (int k = 0; k < depth; k++) {
-                    int w = k / game->size;
-                    int z = k % game->size;
-                    partial_board[k] = game->bstate[w][z];
-                }
-                if (delegate_work(partial_board, depth) == -1) {
-                    free(partial_board);
-                    return -1;
-                }
-                if (delegate_work(partial_board, depth) == -1) {
-                    free(partial_board);
-                    return -1;
-                }
                 free(partial_board);
             }
             game->bstate[x][y] = NULL;
@@ -436,7 +421,6 @@ void organize_colors(Board* board) {
     for (int i = 0; i <= colors; i++) {
         upper_left_corner[i] = malloc((colors + 1) * sizeof(RotatedTile**));
         for (int j = 0; j <= colors; j++) {
-            // Overkill?
             upper_left_corner[i][j] = malloc(tiles_count * 4 * sizeof(RotatedTile*));
         }
     }
@@ -483,7 +467,6 @@ void free_board(Board* board) {
     }
     for (int i = 0; i <= board->colors; i++) {
         for (int j = 0; j <= board->colors; j++) {
-            // Why?
             for (int k = 0; k < board->size * board->size * 4 && board->tiles_by_color[i][j][k] != NULL; k++) {
                 free(board->tiles_by_color[i][j][k]);
             }   
