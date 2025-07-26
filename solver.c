@@ -14,13 +14,20 @@ typedef struct {
     int id;
 } Tile;
 
+// Estrura para guardar rotação específica de uma peça
+typedef struct {
+    Tile* tile;
+    int rotation;
+} RotatedTile;
+
 typedef struct {
     int size; // Largura do tabuleiro
     Tile** tiles; // Lista de peças
     Tile*** bstate; // Posição das peças no tabuleiro
     int colors; // Número de cores possíveis
-    Tile*** tiles_by_color; // Peças organizadas por cor
+    RotatedTile**** tiles_by_color; // Peças organizadas por cor
 } Board;
+
 
 MPI_Datatype mpi_tile;
 int solution_found = 0;
@@ -118,61 +125,54 @@ int partial_play(Board* game, int index, int depth) {
     int tile_count = game->size * game->size;
     int x = index / game->size;
     int y = index % game->size;
-    int color, i = 0;
-    if (y > 0) color = get_tile_color(game->bstate[x][y-1], 1);
-    else color = 0;
-    while (game->tiles_by_color[color][i] != NULL) {
-        Tile* tile = game->tiles_by_color[color][i];
+    int upper_color, left_color, i = 0;
+    if (y > 0) left_color = get_tile_color(game->bstate[x][y-1], 1);
+    else left_color = 0;
+    if (x > 0) upper_color = get_tile_color(game->bstate[x-1][y], 2);
+    else upper_color = 0;
+    while (game->tiles_by_color[upper_color][left_color][i] != NULL) {
+        RotatedTile* rtile = game->tiles_by_color[upper_color][left_color][i];
+        Tile* tile = rtile->tile;
         i++;
         if (tile->set) continue;
         tile->set = 1;
-        for (int j = 0; j < 4; j++) {//tries each side
-            tile->rotation = j;
-            if (valid_move(game, tile, x, y)) {
-                game->bstate[x][y] = tile;
-                if (index < depth - 1) {
-                    int result = partial_play(game, index + 1, depth);
-                    if (result == -1) {
-                        return -1;
-                    }
-                } else if (index == depth - 1) {
-                    Tile** partial_board = malloc(depth * sizeof(Tile*));
-                    for (int k = 0; k < depth; k++) {
-                        int w = k / game->size;
-                        int z = k % game->size;
-                        partial_board[k] = game->bstate[w][z];
-                    }
-                    if (delegate_work(partial_board, depth) == -1) {
-                        free(partial_board);
-                        return -1;
-                    }
+        tile->rotation = rtile->rotation;
+        if ((x < game->size - 1 && y < game->size - 1) || valid_move(game, tile, x, y)) {
+            game->bstate[x][y] = tile;
+            if (index < depth - 1) {
+                int result = partial_play(game, index + 1, depth);
+                if (result == -1) {
+                    return -1;
+                }
+            } else if (index == depth - 1) {
+                Tile** partial_board = malloc(depth * sizeof(Tile*));
+                for (int k = 0; k < depth; k++) {
+                    int w = k / game->size;
+                    int z = k % game->size;
+                    partial_board[k] = game->bstate[w][z];
+                }
+                if (delegate_work(partial_board, depth) == -1) {
                     free(partial_board);
+                    return -1;
                 }
-                game->bstate[x][y] = NULL;
-            }
-        }
-        tile->set = 0;
-    }
-    return 0;
-}
-
-int play_canonical(Board *game, int index) {
-    int tile_count = game->size * game->size;
-    int x = index / game->size;
-    int y = index % game->size;
-    for (int i = 0; i < tile_count; i++) {
-        Tile* tile = game->tiles[i];
-        if (tile->set) continue;
-        tile->set = 1;
-        for (int j = 0; j < 4; j++) {//tries each side
-            tile->rotation = j;
-            if (valid_move(game, tile, x, y)) {
-                game->bstate[x][y] = tile;
-                if (index == tile_count - 1 || play_canonical(game, index + 1)) {
-                    return 1;
+            } else if (index == depth - 1) {
+                Tile** partial_board = malloc(depth * sizeof(Tile*));
+                for (int k = 0; k < depth; k++) {
+                    int w = k / game->size;
+                    int z = k % game->size;
+                    partial_board[k] = game->bstate[w][z];
                 }
-                game->bstate[x][y] = NULL;
+                if (delegate_work(partial_board, depth) == -1) {
+                    free(partial_board);
+                    return -1;
+                }
+                if (delegate_work(partial_board, depth) == -1) {
+                    free(partial_board);
+                    return -1;
+                }
+                free(partial_board);
             }
+            game->bstate[x][y] = NULL;
         }
         tile->set = 0;
     }
@@ -188,26 +188,27 @@ int play(Board *game, int index) {
     int tile_count = game->size * game->size;
     int x = index / game->size;
     int y = index % game->size;
-    int color, i = 0;
-    if (y > 0) color = get_tile_color(game->bstate[x][y-1], 1);
-    else color = 0;
+    int upper_color, left_color, i = 0;
+    if (y > 0) left_color = get_tile_color(game->bstate[x][y-1], 1);
+    else left_color = 0;
+    if (x > 0) upper_color = get_tile_color(game->bstate[x-1][y], 2);
+    else upper_color = 0;
     // Itera pelas peças que contêm a cor da face direita da peça à esquerda
-    while (game->tiles_by_color[color][i] != NULL) {
-        Tile* tile = game->tiles_by_color[color][i];
+    while (game->tiles_by_color[upper_color][left_color][i] != NULL) {
+        RotatedTile* rtile = game->tiles_by_color[upper_color][left_color][i];
+        Tile* tile = rtile->tile;
         i++;
         if (tile->set) continue;
         tile->set = 1;
-        for (int j = 0; j < 4; j++) {//tries each side
-            tile->rotation = j;
-            if (valid_move(game, tile, x, y)) {
-                game->bstate[x][y] = tile;
-                if (index == tile_count - 1) {
-                    return 1;
-                }
-                int result = play(game, index + 1);
-                if (result == 1 || result == -1) return result;
-                game->bstate[x][y] = NULL;
+        tile->rotation = rtile->rotation;
+        if ((x < game->size - 1 && y < game->size - 1) || valid_move(game, tile, x, y)) {
+            game->bstate[x][y] = tile;
+            if (index == tile_count - 1) {
+                return 1;
             }
+            int result = play(game, index + 1);
+            if (result == 1 || result == -1) return result;
+            game->bstate[x][y] = NULL;
         }
         tile->set = 0;
     }
@@ -255,6 +256,7 @@ void master_process(int workers) {
     }
 
     double end;
+
     if (solution_found) {
         Tile* solution = malloc(tiles_count * sizeof(Tile));
         MPI_Recv(solution, tiles_count, mpi_tile, MPI_ANY_SOURCE, SOLUTION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
@@ -371,10 +373,6 @@ Board* create_board() {
     board->size = size;
     board->colors = colors;
     board->tiles = malloc(size * size * sizeof(Tile*));
-    board->tiles_by_color = malloc((colors + 1) * sizeof(Tile**));
-    for (int i = 0; i <= colors; i++) {
-        board->tiles_by_color[i] = malloc((tiles_count + 1) * sizeof(Tile*));
-    }
     board->bstate = malloc(board->size * sizeof(Tile**));
     for (int i = 0; i < board->size; i++) {
         board->bstate[i] = malloc(board->size * sizeof(Tile*));
@@ -411,10 +409,6 @@ Board* create_empty_board(int size, int colors) {
     board->size = size;
     board->colors = colors;
     board->tiles = malloc(size * size * sizeof(Tile*));
-    board->tiles_by_color = malloc((colors + 1) * sizeof(Tile**));
-    for (int i = 0; i <= colors; i++) {
-        board->tiles_by_color[i] = malloc((tiles_count + 1) * sizeof(Tile*));
-    }
     board->bstate = malloc(board->size * sizeof(Tile**));
     for (int i = 0; i < board->size; i++) {
         board->bstate[i] = malloc(board->size * sizeof(Tile*));
@@ -423,35 +417,59 @@ Board* create_empty_board(int size, int colors) {
     return board;
 }
 
+RotatedTile* fix_tile_rotation(Tile* tile, int rotation) {
+    RotatedTile* rtile = malloc(sizeof(RotatedTile));
+    rtile->tile = tile;
+    rtile->rotation = rotation;
+    return rtile;
+}
+
 // Organiza as cores em vetores
 // Necessita de uma Board com tiles preenchidos
 void organize_colors(Board* board) {
     int tiles_count = board->size * board->size;
     int colors = board->colors;
-    int* color_indexes = calloc(colors + 1, sizeof(int));
-    int* color_already_marked = calloc(colors + 1, sizeof(int));
 
-    for (int i = 0; i < tiles_count; i++) {
-        Tile* tile = board->tiles[i];
-        for (int j = 0; j < 4; j++) {
-            int color = tile->colors[j];
-            if (!color_already_marked[color]) {
-                board->tiles_by_color[color][color_indexes[color]] = tile;
-                color_already_marked[color] = 1;
-                color_indexes[color]++;
-            }
-        }
-        memset(color_already_marked, 0, (colors + 1) * sizeof(int));
-    }   
-
+    // Aloca matriz 3d para guardar peças dividas em grupos de acordo com a configuração
+    // da ponta superior esquerda (direções 0 e 3)
+    RotatedTile**** upper_left_corner = malloc((colors + 1) * sizeof(RotatedTile***));
     for (int i = 0; i <= colors; i++) {
-        for (int j = color_indexes[i]; j <= tiles_count; j++) {
-            board->tiles_by_color[i][j] = NULL;
+        upper_left_corner[i] = malloc((colors + 1) * sizeof(RotatedTile**));
+        for (int j = 0; j <= colors; j++) {
+            // Overkill?
+            upper_left_corner[i][j] = malloc(tiles_count * 4 * sizeof(RotatedTile*));
         }
     }
 
-    free(color_indexes);
-    free(color_already_marked);
+    int** corner_index = malloc((colors + 1) * sizeof(int*));
+    for (int i = 0; i <= colors; i++) {
+        corner_index[i] = calloc((colors + 1), sizeof(int));
+    }
+
+    int upper_color, left_color, previous_rotation;
+    for (int i = 0; i < tiles_count; i++) {
+        Tile* tile = board->tiles[i];
+        previous_rotation = tile->rotation;
+        for (int rotation = 0; rotation < 4; rotation++) {
+            tile->rotation = rotation;
+            upper_color = get_tile_color(tile, 0);
+            left_color = get_tile_color(tile, 3);
+            upper_left_corner[upper_color][left_color][corner_index[upper_color][left_color]] = fix_tile_rotation(tile, rotation);
+            corner_index[upper_color][left_color]++;
+        }
+        tile->rotation = previous_rotation;
+    }
+
+    int k;
+    for (int i = 0; i <= colors; i++) {
+        for (int j = 0; j <= colors; j++) {
+            k = corner_index[i][j];  
+            upper_left_corner[i][j][k] = NULL;
+        }
+    }
+    
+    board->tiles_by_color = upper_left_corner;
+    free(corner_index);
 }
 
 void free_board(Board* board) {
@@ -463,7 +481,14 @@ void free_board(Board* board) {
     for (i = 0; i < board->size; i++) {
         free(board->bstate[i]);
     }
-    for (i = 0; i <= board->colors; i++) {
+    for (int i = 0; i <= board->colors; i++) {
+        for (int j = 0; j <= board->colors; j++) {
+            // Why?
+            for (int k = 0; k < board->size * board->size * 4 && board->tiles_by_color[i][j][k] != NULL; k++) {
+                free(board->tiles_by_color[i][j][k]);
+            }   
+            free(board->tiles_by_color[i][j]);
+        }
         free(board->tiles_by_color[i]);
     }
     free(board->tiles_by_color);
@@ -477,7 +502,13 @@ void free_worker_board(Board* board) {
     for (i = 0; i < board->size; i++) {
         free(board->bstate[i]);
     }
-    for (i = 0; i <= board->colors; i++) {
+    for (int i = 0; i <= board->colors; i++) {
+        for (int j = 0; j <= board->colors; j++) {
+            for (int k = 0; k < board->size * board->size * 4 && board->tiles_by_color[i][j][k] != NULL; k++) {
+                free(board->tiles_by_color[i][j][k]);
+            }   
+            free(board->tiles_by_color[i][j]);
+        }
         free(board->tiles_by_color[i]);
     }
     free(board->tiles_by_color);
@@ -485,17 +516,12 @@ void free_worker_board(Board* board) {
     free(board);
 }
 
-// Checa a validade de uma peça numa posição, não checa as posições à direta e abaixo
+// Checa a validade de uma peça numa posição
+// Checa apenas as bordas direita e inferior
 int valid_move(Board* board, Tile* tile, int i, int j) {
-    if ((i == 0 && get_tile_color(tile, 0) != 0) ||
-        (j == 0 && get_tile_color(tile, 3) != 0) ||
-        (i == board->size - 1 && get_tile_color(tile, 2) != 0) ||
+    if ((i == board->size - 1 && get_tile_color(tile, 2) != 0) ||
         (j == board->size - 1 && get_tile_color(tile, 1) != 0)
-    ) return 0; // Checa peça na borda sem cor cinza apropriada
-
-    if ((j > 0 && get_tile_color(board->bstate[i][j-1], 1) != get_tile_color(tile, 3)) ||
-        (i > 0 && get_tile_color(board->bstate[i-1][j], 2) != get_tile_color(tile, 0)) 
-    ) return 0; // Checa compatibilidade com peças à esquerda e acima
+    ) return 0;
 
     // Movimento válido
     return 1;
