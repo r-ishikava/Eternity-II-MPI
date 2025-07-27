@@ -232,20 +232,22 @@ void master_process(int workers) {
     first_corner->set = 1;
 
     // Inicia solução parcial
-    partial_play(board, 1, depth);
+    // 0: Todas as combinações foram geradas
+    // -1: Solução encontrada durante exploração de partial_play
+    int result = partial_play(board, 1, depth);
     
-    // Todas as combinações geradas, terminar programa
-    int yskyn = 1;
+    // Assume que o problema possui solução
+    Tile* solution = malloc(tiles_count * sizeof(Tile));
+    MPI_Recv(solution, tiles_count, mpi_tile, MPI_ANY_SOURCE, SOLUTION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    solution_found = 1;
+
     for (int i = 1; i <= workers; i++) {
-        MPI_Send(&yskyn, 1, MPI_INT, i, OVER, MPI_COMM_WORLD);
+        MPI_Send(NULL, 0, MPI_INT, i, OVER, MPI_COMM_WORLD);
     }
 
     double end;
 
     if (solution_found) {
-        Tile* solution = malloc(tiles_count * sizeof(Tile));
-        MPI_Recv(solution, tiles_count, mpi_tile, MPI_ANY_SOURCE, SOLUTION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-
         end = MPI_Wtime();
 
         for (int i = 0; i < tiles_count; i++) {
