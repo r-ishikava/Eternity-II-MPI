@@ -38,7 +38,7 @@ int solution_found = 0;
 #define OVER 4 // Terminar execução
 #define SOLUTION 5 // Conteudo da solução
 
-#define TIME 1
+#define TIME 0
 
 void master_process(int); // Processo rank 0
 void worker_process(int); // Demais processos
@@ -73,11 +73,12 @@ int main(int argc, char* argv[]) {
         Board* board = create_board();
         int result = play(board, 0);
         double end = MPI_Wtime();
-        if (TIME) printf("%lf\n", end - start);
+        double time = end - start;
         for (int i = 0; i < board->size * board->size; i++) {
             Tile* tile = board->bstate[i / board->size][i % board->size];
             printf("%d %d\n", tile->id, tile->rotation);
         }
+        if (TIME) printf("%lf\n", time);
         free_board(board);
     } else { // Versão paralela
         if (rank == 0) {
@@ -270,8 +271,7 @@ void master_process(int workers) {
         end = MPI_Wtime();
 
         for (int i = 0; i < tiles_count; i++) {
-            printf("%d %d", solution[i].id, solution[i].rotation);
-            if (i < tiles_count - 1) printf("\n");
+            printf("%d %d\n", solution[i].id, solution[i].rotation);
         }
         free(solution);
     } else {
