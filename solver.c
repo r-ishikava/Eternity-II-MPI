@@ -225,7 +225,7 @@ void master_process(int workers) {
     // Fixa a primeira peça
     int corner_id = find_corner(board->tiles, tiles_count);
     Tile* first_corner = board->tiles[corner_id];
-    while (!valid_move(board, first_corner, 0, 0)) {
+    while (!(get_tile_color(first_corner, 0) == 0 && get_tile_color(first_corner, 3) == 0)) {
         first_corner->rotation++;
     }
     board->bstate[0][0] = first_corner;
